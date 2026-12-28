@@ -16,6 +16,7 @@ from PIL import Image, ImageTk
 
 from cards import CARD_NAMES, REPO_RAW, file_name
 from order import Participant
+from hd_chart import TIMEZONES, summary_text
 
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "TarotApp")
 CACHE_DIR = os.path.join(APP_DIR, "cache")
@@ -64,26 +65,36 @@ class App(tk.Tk):
             ("birth_date", "Дата рождения (ДД.ММ.ГГГГ)"), ("birth_place", "Место рождения"),
             ("birth_time", "Время рождения (ЧЧ:ММ, можно пусто)"),
         ]
-        for i, (key, label) in enumerate(fields, start=1):
-            ttk.Label(frame, text=label).grid(row=2 * i - 1, column=0, columnspan=2, sticky="w")
+        row = 1
+        for key, label in fields:
+            ttk.Label(frame, text=label).grid(row=row, column=0, columnspan=2, sticky="w")
             var = tk.StringVar()
-            ttk.Entry(frame, textvariable=var, width=36).grid(row=2 * i, column=0, columnspan=2, sticky="we", pady=(0, 6))
+            ttk.Entry(frame, textvariable=var, width=36).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
             self.vars[key] = var
+            row += 2
 
-        ttk.Label(frame, text="Связь").grid(row=11, column=0, sticky="w")
+        ttk.Label(frame, text="Часовой пояс места рождения").grid(row=row, column=0, columnspan=2, sticky="w")
+        self.tz = tk.StringVar(value=TIMEZONES[0])
+        ttk.Combobox(frame, textvariable=self.tz, values=TIMEZONES, width=34).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        row += 2
+
+        ttk.Label(frame, text="Связь").grid(row=row, column=0, sticky="w")
         self.relation = tk.StringVar(value=RELATIONS[0])
-        ttk.Combobox(frame, textvariable=self.relation, values=RELATIONS, state="readonly", width=34).grid(row=12, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        ttk.Combobox(frame, textvariable=self.relation, values=RELATIONS, state="readonly", width=34).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        row += 2
 
         self.is_child = tk.BooleanVar(value=False)
         self.consent = tk.BooleanVar(value=False)
-        ttk.Checkbutton(frame, text="Участнику до 14 лет", variable=self.is_child).grid(row=13, column=0, columnspan=2, sticky="w")
-        ttk.Checkbutton(frame, text="Согласие родителя или законного представителя есть", variable=self.consent).grid(row=14, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        ttk.Checkbutton(frame, text="Участнику до 14 лет", variable=self.is_child).grid(row=row, column=0, columnspan=2, sticky="w")
+        ttk.Checkbutton(frame, text="Согласие родителя или законного представителя есть", variable=self.consent).grid(row=row + 1, column=0, columnspan=2, sticky="w", pady=(0, 12))
+        row += 2
 
-        ttk.Button(frame, text="Вытянуть 4 карты", command=self.draw_cards).grid(row=15, column=0, columnspan=2, sticky="we", pady=4)
-        ttk.Button(frame, text="Выбрать карты вручную", command=self.pick_cards).grid(row=16, column=0, columnspan=2, sticky="we", pady=4)
-        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=17, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Вытянуть 4 карты", command=self.draw_cards).grid(row=row, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Выбрать карты вручную", command=self.pick_cards).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Бодиграф", command=self.show_chart).grid(row=row + 2, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=row + 3, column=0, columnspan=2, sticky="we", pady=4)
         self.status = tk.StringVar(value="Введите данные и вытяните карты.")
-        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=18, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=row + 4, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
     # --- карты ---
     def _build_cards(self):
@@ -109,6 +120,7 @@ class App(tk.Tk):
             birth_date=self.vars["birth_date"].get().strip(),
             birth_place=self.vars["birth_place"].get().strip(),
             birth_time=self.vars["birth_time"].get().strip(),
+            birth_tz=self.tz.get().strip(),
             relation=self.relation.get(),
             is_child=self.is_child.get(),
             parent_consent=self.consent.get(),
@@ -155,6 +167,24 @@ class App(tk.Tk):
             img_label.configure(image=photo, text="", width=0, height=0)
             name_label.configure(text=CARD_NAMES[key])
 
+    def show_chart(self):
+        try:
+            p = self._read_form()
+            errs = p.validate()
+            if errs:
+                raise ValueError("; ".join(errs))
+            ch = p.make_chart()
+        except ValueError as e:
+            messagebox.showwarning("Бодиграф", f"Не получилось посчитать:\n{e}")
+            return
+        win = tk.Toplevel(self)
+        win.title("Бодиграф – для проверки, не для клиента")
+        txt = tk.Text(win, width=80, height=18, wrap="word", padx=10, pady=10)
+        txt.insert("1.0", summary_text(ch))
+        txt.configure(state="disabled")
+        txt.pack(fill="both", expand=True)
+        self.status.set("Бодиграф рассчитан.")
+
     def save_order(self):
         if self.participant is None or not self.participant.cards:
             messagebox.showwarning("Заказ", "Сначала вытяните карты.")
@@ -165,6 +195,7 @@ class App(tk.Tk):
         if errors:
             messagebox.showwarning("Заказ", "Не сохранено:\n- " + "\n- ".join(errors))
             return
+        p.make_chart()
         os.makedirs(ORDERS_DIR, exist_ok=True)
         name = f"{safe_name(p.last_name)}_{safe_name(p.first_name)}_{datetime.now():%Y%m%d_%H%M%S}.json"
         path = os.path.join(ORDERS_DIR, name)
