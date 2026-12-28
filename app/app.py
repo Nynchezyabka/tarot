@@ -80,9 +80,10 @@ class App(tk.Tk):
         ttk.Checkbutton(frame, text="Согласие родителя или законного представителя есть", variable=self.consent).grid(row=14, column=0, columnspan=2, sticky="w", pady=(0, 12))
 
         ttk.Button(frame, text="Вытянуть 4 карты", command=self.draw_cards).grid(row=15, column=0, columnspan=2, sticky="we", pady=4)
-        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=16, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Выбрать карты вручную", command=self.pick_cards).grid(row=16, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=17, column=0, columnspan=2, sticky="we", pady=4)
         self.status = tk.StringVar(value="Введите данные и вытяните карты.")
-        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=17, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=18, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
     # --- карты ---
     def _build_cards(self):
@@ -133,6 +134,27 @@ class App(tk.Tk):
             return
         self.status.set("Карты вытянуты: " + ", ".join(CARD_NAMES[k] for k in keys))
 
+    def pick_cards(self):
+        ManualPicker(self, self._on_picked)
+
+    def _on_picked(self, keys):
+        if self.participant is None:
+            self.participant = self._read_form()
+        self.participant.set_cards(keys)
+        self._show_cards(keys)
+        self.status.set("Карты выбраны вручную: " + ", ".join(CARD_NAMES[k] for k in keys))
+
+    def _show_cards(self, keys):
+        self.photos = []
+        for (img_label, name_label), key in zip(self.labels, keys):
+            path = card_image_path(file_name(key))
+            im = Image.open(path).convert("RGB")
+            im.thumbnail((THUMB_W, THUMB_H))
+            photo = ImageTk.PhotoImage(im)
+            self.photos.append(photo)
+            img_label.configure(image=photo, text="", width=0, height=0)
+            name_label.configure(text=CARD_NAMES[key])
+
     def save_order(self):
         if self.participant is None or not self.participant.cards:
             messagebox.showwarning("Заказ", "Сначала вытяните карты.")
@@ -150,6 +172,81 @@ class App(tk.Tk):
             json.dump(dataclasses.asdict(p), f, ensure_ascii=False, indent=2)
         self.participant = p
         self.status.set(f"Сохранено: {path}")
+
+
+class ManualPicker(tk.Toplevel):
+    """Все 78 карт. Клик выбирает карту по порядку, до четырёх; повторный клик снимает."""
+
+    SIZE_W, SIZE_H = 84, 126
+    COLS = 13
+
+    def __init__(self, master, on_done):
+        super().__init__(master)
+        self.title("Выбор карт")
+        self.on_done = on_done
+        self.chosen = []
+        self.buttons = {}
+        self.thumbs = {}
+
+        top = ttk.Frame(self, padding=10)
+        top.pack(fill="x")
+        self.info = tk.StringVar(value="Выберите 4 карты по порядку")
+        ttk.Label(top, textvariable=self.info, font=("Segoe UI", 11, "bold")).pack(side="left")
+        ttk.Button(top, text="Сбросить", command=self.reset).pack(side="right", padx=4)
+        ttk.Button(top, text="Готово", command=self.done).pack(side="right")
+
+        grid = ttk.Frame(self, padding=10)
+        grid.pack(fill="both", expand=True)
+        for i, key in enumerate(CARD_NAMES):
+            r, c = divmod(i, self.COLS)
+            cell = tk.Button(grid, text=CARD_NAMES[key], wraplength=self.SIZE_W, width=10, height=8,
+                             relief="groove", compound="top", command=lambda k=key: self.toggle(k))
+            cell.grid(row=r, column=c, padx=3, pady=3)
+            if i == 0:
+                self.default_bg = cell.cget("bg")
+            self.buttons[key] = cell
+            self.after(10 * i, lambda k=key: self._load_thumb(k))
+        self.transient(master)
+        self.geometry("1150x700")
+
+    def _load_thumb(self, key):
+        try:
+            im = Image.open(card_image_path(file_name(key))).convert("RGB")
+            im.thumbnail((self.SIZE_W, self.SIZE_H))
+            photo = ImageTk.PhotoImage(im)
+            self.thumbs[key] = photo
+            self.buttons[key].configure(image=photo, text=CARD_NAMES[key], compound="top")
+        except OSError as e:
+            self.info.set(f"Не удалось загрузить {key}: {e}")
+
+    def toggle(self, key):
+        if key in self.chosen:
+            self.chosen.remove(key)
+        elif len(self.chosen) < 4:
+            self.chosen.append(key)
+        self._refresh()
+
+    def reset(self):
+        self.chosen = []
+        self._refresh()
+
+    def _refresh(self):
+        for key, btn in self.buttons.items():
+            if key in self.chosen:
+                n = self.chosen.index(key) + 1
+                btn.configure(relief="sunken", bg="#d9c58a", text=f"{n}. {CARD_NAMES[key]}")
+            else:
+                btn.configure(relief="groove", bg=self.default_bg, text=CARD_NAMES[key])
+        left = 4 - len(self.chosen)
+        self.info.set("Выбрано: " + (", ".join(CARD_NAMES[k] for k in self.chosen) or "ничего")
+                      + (f". Осталось выбрать: {left}" if left else ""))
+
+    def done(self):
+        if len(self.chosen) != 4:
+            self.info.set(f"Нужно выбрать 4 карты, сейчас {len(self.chosen)}")
+            return
+        self.on_done(list(self.chosen))
+        self.destroy()
 
 
 if __name__ == "__main__":

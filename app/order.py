@@ -33,5 +33,18 @@ class Participant:
         self.cards = draw(count, exclude=used)
         return self.cards
 
+    def set_cards(self, keys, count=4):
+        """Карты, выбранные вручную: ровно count разных карт из колоды."""
+        keys = list(keys)
+        if len(keys) != count:
+            raise ValueError(f"нужно выбрать ровно {count} карты, выбрано {len(keys)}")
+        if len(set(keys)) != count:
+            raise ValueError("карты не должны повторяться")
+        unknown = [k for k in keys if k not in CARD_NAMES]
+        if unknown:
+            raise ValueError(f"нет такой карты: {unknown[0]}")
+        self.cards = keys
+        return self.cards
+
     def card_names(self):
         return [CARD_NAMES[k] for k in self.cards]

@@ -25,4 +25,14 @@ print("карты:", p.card_names())
 p2 = Participant("Иван", "Иванов", "02.02.1985", "Казань")
 p2.deal(4, used=p.cards)
 print("в группе без повторов:", set(p.cards).isdisjoint(p2.cards))
+
+p3 = Participant("Мария", "Петрова", "03.03.1970", "Самара")
+p3.set_cards(["fool", "empress", "tower", "sun"])
+print("вручную:", p3.card_names())
+for bad in (["fool", "fool", "sun", "moon"], ["fool", "sun"], ["fool", "sun", "moon", "nope"]):
+    try:
+        p3.set_cards(bad)
+        raise SystemExit("ошибка: неверный выбор принят " + str(bad))
+    except ValueError as e:
+        print("отклонено:", e)
 print("OK")
