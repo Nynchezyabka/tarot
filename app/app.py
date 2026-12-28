@@ -16,6 +16,7 @@ from PIL import Image, ImageTk
 
 from cards import CARD_NAMES, REPO_RAW, file_name
 from order import Participant
+import manual as M
 from hd_chart import TIMEZONES, summary_text
 
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "TarotApp")
@@ -25,7 +26,8 @@ ORDERS_DIR = os.path.join(APP_DIR, "orders")
 LOCAL_DECK = os.environ.get("TAROT_DECK_DIR", "")
 
 THUMB_W, THUMB_H = 170, 255
-RELATIONS = ["семья", "друзья", "пара", "команда"]
+RELATIONS = ["один человек", "семья", "друзья", "пара", "команда"]
+THEMES = ["жизнь и отношения", "жизнь в целом", "отношения", "отдых", "творчество", "работа"]
 
 
 def card_image_path(filename):
@@ -78,6 +80,19 @@ class App(tk.Tk):
         ttk.Combobox(frame, textvariable=self.tz, values=TIMEZONES, width=34).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
         row += 2
 
+        ttk.Label(frame, text="О чём писать").grid(row=row, column=0, columnspan=2, sticky="w")
+        self.theme = tk.StringVar(value=THEMES[0])
+        ttk.Combobox(frame, textvariable=self.theme, values=THEMES, state="readonly", width=34).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        row += 2
+        ttk.Label(frame, text="Приметы для портрета (одной строкой)").grid(row=row, column=0, columnspan=2, sticky="w")
+        self.features = tk.StringVar()
+        ttk.Entry(frame, textvariable=self.features, width=36).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        row += 2
+        ttk.Label(frame, text="Что важно знать (факты от человека)").grid(row=row, column=0, columnspan=2, sticky="w")
+        self.notes = tk.StringVar()
+        ttk.Entry(frame, textvariable=self.notes, width=36).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
+        row += 2
+
         ttk.Label(frame, text="Связь").grid(row=row, column=0, sticky="w")
         self.relation = tk.StringVar(value=RELATIONS[0])
         ttk.Combobox(frame, textvariable=self.relation, values=RELATIONS, state="readonly", width=34).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=(0, 6))
@@ -92,9 +107,10 @@ class App(tk.Tk):
         ttk.Button(frame, text="Вытянуть 4 карты", command=self.draw_cards).grid(row=row, column=0, columnspan=2, sticky="we", pady=4)
         ttk.Button(frame, text="Выбрать карты вручную", command=self.pick_cards).grid(row=row + 1, column=0, columnspan=2, sticky="we", pady=4)
         ttk.Button(frame, text="Бодиграф", command=self.show_chart).grid(row=row + 2, column=0, columnspan=2, sticky="we", pady=4)
-        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=row + 3, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Ручной режим (запросы)", command=self.open_manual).grid(row=row + 3, column=0, columnspan=2, sticky="we", pady=4)
+        ttk.Button(frame, text="Сохранить заказ", command=self.save_order).grid(row=row + 4, column=0, columnspan=2, sticky="we", pady=4)
         self.status = tk.StringVar(value="Введите данные и вытяните карты.")
-        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=row + 4, column=0, columnspan=2, sticky="w", pady=(12, 0))
+        ttk.Label(frame, textvariable=self.status, wraplength=300, foreground="#444").grid(row=row + 5, column=0, columnspan=2, sticky="w", pady=(12, 0))
 
     # --- карты ---
     def _build_cards(self):
@@ -121,6 +137,9 @@ class App(tk.Tk):
             birth_place=self.vars["birth_place"].get().strip(),
             birth_time=self.vars["birth_time"].get().strip(),
             birth_tz=self.tz.get().strip(),
+            theme=self.theme.get(),
+            features=self.features.get().strip(),
+            notes=self.notes.get().strip(),
             relation=self.relation.get(),
             is_child=self.is_child.get(),
             parent_consent=self.consent.get(),
@@ -167,6 +186,28 @@ class App(tk.Tk):
             img_label.configure(image=photo, text="", width=0, height=0)
             name_label.configure(text=CARD_NAMES[key])
 
+    def open_manual(self):
+        if self.participant is None or not self.participant.cards:
+            messagebox.showwarning("Ручной режим", "Сначала вытяните или выберите карты.")
+            return
+        p = self._read_form()
+        errs = p.validate()
+        if errs:
+            messagebox.showwarning("Ручной режим", "Не хватает данных:\n- " + "\n- ".join(errs))
+            return
+        try:
+            p.make_chart()
+        except ValueError as e:
+            messagebox.showwarning("Ручной режим", f"Бодиграф не считается:\n{e}")
+            return
+        p.cards = self.participant.cards
+        p.texts = self.participant.texts
+        p.talisman = self.participant.talisman
+        p.portrait_scene = self.participant.portrait_scene
+        p.rune = self.participant.rune
+        self.participant = p
+        ManualWindow(self, p)
+
     def show_chart(self):
         try:
             p = self._read_form()
@@ -196,6 +237,9 @@ class App(tk.Tk):
             messagebox.showwarning("Заказ", "Не сохранено:\n- " + "\n- ".join(errors))
             return
         p.make_chart()
+        if self.participant is not None:  # тексты и портрет из ручного режима
+            for f in ("texts", "talisman", "portrait_scene", "rune"):
+                setattr(p, f, getattr(self.participant, f))
         os.makedirs(ORDERS_DIR, exist_ok=True)
         name = f"{safe_name(p.last_name)}_{safe_name(p.first_name)}_{datetime.now():%Y%m%d_%H%M%S}.json"
         path = os.path.join(ORDERS_DIR, name)
@@ -278,6 +322,116 @@ class ManualPicker(tk.Toplevel):
             return
         self.on_done(list(self.chosen))
         self.destroy()
+
+
+class ManualWindow(tk.Toplevel):
+    """Три вкладки: разбор и тексты (промпт 1), портрет (промпт 2). Ответы вставляете сами."""
+
+    def __init__(self, master, participant):
+        super().__init__(master)
+        self.title("Ручной режим – для проверки и для себя")
+        self.geometry("920x720")
+        self.p = participant
+        self.names = [CARD_NAMES[k] for k in participant.cards]
+        self.parsed = None
+        nb = ttk.Notebook(self)
+        nb.pack(fill="both", expand=True, padx=8, pady=8)
+        self.status = tk.StringVar()
+        ttk.Label(self, textvariable=self.status, foreground="#444").pack(anchor="w", padx=10)
+
+        t1 = ttk.Frame(nb, padding=8)
+        nb.add(t1, text="1. Разбор")
+        ttk.Label(t1, text="Скопируйте запрос в нейросеть. Когда разбор придёт, проверьте его и напишите «дальше» в том же чате.", wraplength=860).pack(anchor="w")
+        self.prompt1 = tk.Text(t1, wrap="word", height=26)
+        self.prompt1.pack(fill="both", expand=True, pady=6)
+        ttk.Button(t1, text="Скопировать запрос", command=lambda: self.copy(self.prompt1)).pack(anchor="e")
+        try:
+            self._set(self.prompt1, M.analysis_prompt(participant, self.names))
+        except (OSError, ValueError) as e:
+            self._set(self.prompt1, f"Не удалось собрать запрос: {e}")
+
+        t2 = ttk.Frame(nb, padding=8)
+        nb.add(t2, text="2. Тексты")
+        ttk.Label(t2, text="Вставьте ответ с текстами (после «дальше»). Программа проверит длину блоков по ТЗ.", wraplength=860).pack(anchor="w")
+        self.answer = tk.Text(t2, wrap="word", height=16)
+        self.answer.pack(fill="both", expand=True, pady=6)
+        row = ttk.Frame(t2)
+        row.pack(fill="x")
+        ttk.Button(row, text="Проверить", command=self.check).pack(side="left")
+        ttk.Button(row, text="Сохранить в заказ", command=self.save).pack(side="left", padx=6)
+        self.report = tk.Text(t2, height=9, state="disabled")
+        self.report.pack(fill="x", pady=6)
+
+        t3 = ttk.Frame(nb, padding=8)
+        nb.add(t3, text="3. Портрет")
+        ttk.Label(t3, text="В нейросеть прикрепите: фото участника, картинку карты «Личность», по желанию образец стиля.", wraplength=860).pack(anchor="w")
+        self.files = tk.Text(t3, height=3)
+        self.files.pack(fill="x", pady=4)
+        ttk.Label(t3, text="Сцена (берётся из вкладки 2 после проверки; можно поправить):").pack(anchor="w")
+        self.scene = tk.Text(t3, height=3, wrap="word")
+        self.scene.pack(fill="x", pady=4)
+        if participant.portrait_scene:
+            self._set(self.scene, participant.portrait_scene)
+        self.prompt2 = tk.Text(t3, wrap="word", height=14)
+        self.prompt2.pack(fill="both", expand=True, pady=4)
+        row3 = ttk.Frame(t3)
+        row3.pack(fill="x")
+        ttk.Button(row3, text="Обновить запрос", command=self.build_prompt2).pack(side="left")
+        ttk.Button(row3, text="Скопировать запрос", command=lambda: self.copy(self.prompt2)).pack(side="left", padx=6)
+        self.build_prompt2()
+
+    def _set(self, widget, text):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", text)
+
+    def copy(self, widget):
+        text = widget.get("1.0", "end").strip()
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status.set("Скопировано в буфер обмена. Вставьте (Ctrl+V) в нейросеть.")
+
+    def build_prompt2(self):
+        scene = self.scene.get("1.0", "end").strip()
+        text = M.portrait_prompt(self.p, self.names[0], scene)
+        left = M.leftover_brackets(text)
+        card_file = file_name(self.p.cards[0])
+        self._set(self.files, f"Фото участника: выберите файл в проводнике\nКартинка карты «Личность»: {card_image_path(card_file)}")
+        self._set(self.prompt2, text + ("\n\n[Не заполнено, проверьте: " + "; ".join(left) + "]" if left else ""))
+
+    def check(self):
+        raw = self.answer.get("1.0", "end")
+        self.parsed = M.parse_response(raw)
+        lines = []
+        for prob in self.parsed["problems"]:
+            lines.append("ОШИБКА: " + prob)
+        for key, n, rng, ok in M.check_lengths(self.parsed):
+            lines.append(f"{'OK     ' if ok else 'ДЛИНА  '} {key}: {n} знаков, нужно {rng}")
+        lines.append(f"Руна: {self.parsed['rune'] or 'не найдена'}")
+        self._set_report("\n".join(lines))
+        if self.parsed["scene"]:
+            self._set(self.scene, self.parsed["scene"])
+            self.build_prompt2()
+        ok_all = not self.parsed["problems"] and all(r[3] for r in M.check_lengths(self.parsed))
+        self.status.set("Всё в границах ТЗ." if ok_all else "Есть ошибки – исправьте текст в нейросети и вставьте ответ заново.")
+
+    def _set_report(self, text):
+        self.report.configure(state="normal")
+        self.report.delete("1.0", "end")
+        self.report.insert("1.0", text)
+        self.report.configure(state="disabled")
+
+    def save(self):
+        if self.parsed is None:
+            self.check()
+        if self.parsed["problems"]:
+            messagebox.showwarning("Тексты", "Не сохранено:\n- " + "\n- ".join(self.parsed["problems"]))
+            return
+        self.p.texts = self.parsed["texts"]
+        self.p.talisman = self.parsed["talisman"]
+        self.p.portrait_scene = self.scene.get("1.0", "end").strip()
+        self.p.rune = self.parsed["rune"]
+        self.status.set("Тексты сохранены в заказ. Нажмите «Сохранить заказ» в главном окне, чтобы записать на диск.")
 
 
 if __name__ == "__main__":

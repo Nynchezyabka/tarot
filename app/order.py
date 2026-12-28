@@ -18,6 +18,13 @@ class Participant:
     parent_consent: bool = False
     cards: list = field(default_factory=list)  # ключи карт по порядку
     chart: dict = field(default_factory=dict)  # бодиграф, считается при сохранении
+    theme: str = "жизнь и отношения"  # о чём писать
+    features: str = ""         # приметы для портрета, одной строкой
+    notes: str = ""            # что важно знать (факты, которые человек рассказал сам)
+    texts: dict = field(default_factory=dict)     # четыре блока текста, из ответа нейросети
+    talisman: dict = field(default_factory=dict)  # главная фраза, совет, пожелание
+    portrait_scene: str = ""   # сцена для портрета
+    rune: str = ""             # руна
 
     def validate(self):
         errs = []
